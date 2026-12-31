@@ -1,0 +1,482 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tiny CCTV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #12124a; overflow: hidden; cursor: none; }
+  canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="layers.js"></script>
+<script>
+"use strict";
+// ---------- palette ----------
+const C = { bg:'#0b0b1e', panel:'#12122e', white:'#f4f4f4', grey:'#8890a8', dim:'#4a4e72',
+  green:'#58d854', yellow:'#f8d838', red:'#f85838', cyan:'#3cbcfc', orange:'#fca044',
+  pink:'#f878f8', brown:'#a05a1c', blue:'#6888fc', black:'#000000' };
+const KIND_COL = { claude:C.orange, codex:C.cyan, gemini:C.blue, aider:C.green,
+  opencode:C.pink, goose:C.white, amp:C.red, cursor:C.yellow, copilot:C.grey };
+const STATE_COL = { working:C.green, waiting:C.yellow, idle:C.grey };
+
+// ---------- 5x7 bitmap font ----------
+const F = {
+'A':'01110 10001 10001 11111 10001 10001 10001','B':'11110 10001 10001 11110 10001 10001 11110',
+'C':'01110 10001 10000 10000 10000 10001 01110','D':'11110 10001 10001 10001 10001 10001 11110',
+'E':'11111 10000 10000 11110 10000 10000 11111','F':'11111 10000 10000 11110 10000 10000 10000',
+'G':'01110 10001 10000 10111 10001 10001 01111','H':'10001 10001 10001 11111 10001 10001 10001',
+'I':'01110 00100 00100 00100 00100 00100 01110','J':'00111 00010 00010 00010 00010 10010 01100',
+'K':'10001 10010 10100 11000 10100 10010 10001','L':'10000 10000 10000 10000 10000 10000 11111',
+'M':'10001 11011 10101 10101 10001 10001 10001','N':'10001 11001 10101 10011 10001 10001 10001',
+'O':'01110 10001 10001 10001 10001 10001 01110','P':'11110 10001 10001 11110 10000 10000 10000',
+'Q':'01110 10001 10001 10001 10101 10010 01101','R':'11110 10001 10001 11110 10100 10010 10001',
+'S':'01111 10000 10000 01110 00001 00001 11110','T':'11111 00100 00100 00100 00100 00100 00100',
+'U':'10001 10001 10001 10001 10001 10001 01110','V':'10001 10001 10001 10001 10001 01010 00100',
+'W':'10001 10001 10001 10101 10101 11011 10001','X':'10001 10001 01010 00100 01010 10001 10001',
+'Y':'10001 10001 01010 00100 00100 00100 00100','Z':'11111 00001 00010 00100 01000 10000 11111',
+'0':'01110 10001 10011 10101 11001 10001 01110','1':'00100 01100 00100 00100 00100 00100 01110',
+'2':'01110 10001 00001 00010 00100 01000 11111','3':'11110 00001 00001 01110 00001 00001 11110',
+'4':'00010 00110 01010 10010 11111 00010 00010','5':'11111 10000 11110 00001 00001 10001 01110',
+'6':'00110 01000 10000 11110 10001 10001 01110','7':'11111 00001 00010 00100 01000 01000 01000',
+'8':'01110 10001 10001 01110 10001 10001 01110','9':'01110 10001 10001 01111 00001 00010 01100',
+' ':'00000 00000 00000 00000 00000 00000 00000','.':'00000 00000 00000 00000 00000 01100 01100',
+',':'00000 00000 00000 00000 00110 00100 01000',':':'00000 01100 01100 00000 01100 01100 00000',
+';':'00000 01100 01100 00000 01100 00100 01000','-':'00000 00000 00000 11111 00000 00000 00000',
+'_':'00000 00000 00000 00000 00000 00000 11111','/':'00001 00001 00010 00100 01000 10000 10000',
+'\\':'10000 10000 01000 00100 00010 00001 00001','!':'00100 00100 00100 00100 00100 00000 00100',
+'?':'01110 10001 00001 00010 00100 00000 00100','(':'00010 00100 01000 01000 01000 00100 00010',
+')':'01000 00100 00010 00010 00010 00100 01000','[':'01110 01000 01000 01000 01000 01000 01110',
+']':'01110 00010 00010 00010 00010 00010 01110','{':'00110 00100 00100 01000 00100 00100 00110',
+'}':'01100 00100 00100 00010 00100 00100 01100','+':'00000 00100 00100 11111 00100 00100 00000',
+'=':'00000 00000 11111 00000 11111 00000 00000','*':'00000 10101 01110 11111 01110 10101 00000',
+'#':'01010 01010 11111 01010 11111 01010 01010','%':'11000 11001 00010 00100 01000 10011 00011',
+'>':'01000 00100 00010 00001 00010 00100 01000','<':'00010 00100 01000 10000 01000 00100 00010',
+"'":'00100 00100 01000 00000 00000 00000 00000','"':'01010 01010 00000 00000 00000 00000 00000',
+'`':'01000 00100 00000 00000 00000 00000 00000','~':'00000 00000 01000 10101 00010 00000 00000',
+'@':'01110 10001 10111 10101 10111 10000 01110','&':'01100 10010 10100 01000 10101 10010 01101',
+'$':'00100 01111 10100 01110 00101 11110 00100','|':'00100 00100 00100 00100 00100 00100 00100',
+'^':'00100 01010 10001 00000 00000 00000 00000','\u00b7':'00000 00000 00000 00100 00000 00000 00000',
+};
+const GLYPH = {};
+for (const k in F) {
+  const px = []; F[k].split(' ').forEach((row, y) => { for (let x = 0; x < 5; x++) if (row[x] === '1') px.push([x, y]); });
+  GLYPH[k] = px;
+}
+
+// ---------- canvas: the office artwork at 1:1, with spare screen space used for the status HUD ----------
+const AW = 1920, AH = 1080, INK = '#12124a', LAV = '#b8b8ec', MAG = '#e8209a';
+const art = new Image(); art.src = 'office.webp';
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let W = AW, H = AH, ox = 0, side = 0, barH = 56;
+function resize() {
+  const a = window.innerWidth / window.innerHeight;
+  if (a >= 16 / 9) { H = AH; W = Math.round(AH * a); } else { W = AW; H = Math.round(AW / a); }
+  side = W - AW >= 360 ? W - AW : 0;                       // ultrawide: side panel on the left
+  ox = side ? side : Math.round((W - AW) / 2);
+  barH = side ? 0 : Math.max(56, H - AH);                  // otherwise: bar along the bottom
+  cv.width = W; cv.height = H;
+  cv.style.imageRendering = (window.innerWidth / W) % 1 === 0 ? 'pixelated' : 'auto';
+  g.imageSmoothingEnabled = false;
+}
+window.addEventListener('resize', resize); resize();
+
+function rect(x, y, w, h, col) { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+function text(str, x, y, col, sc) {
+  sc = sc || 2; g.fillStyle = col; x = Math.round(x); y = Math.round(y);
+  for (let i = 0; i < str.length; i++) {
+    const gl = GLYPH[str[i]] || GLYPH['?'], cx = x + i * 6 * sc;
+    for (let j = 0; j < gl.length; j++) g.fillRect(cx + gl[j][0] * sc, y + gl[j][1] * sc, sc, sc);
+  }
+}
+function clean(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').toUpperCase(); }
+function fit(s, n) { s = clean(s); if (n < 1) return ''; return s.length <= n ? s : s.slice(0, Math.max(0, n - 2)) + '..'; }
+function sprite(rows, x, y, pal, sc) {
+  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) { const col = pal[rows[r][c]]; if (col) rect(x + c * sc, y + r * sc, sc, sc, col); }
+}
+function hsh(n) { n = Math.sin(n * 127.1 + 3.7) * 43758.5453; return n - Math.floor(n); }
+function fmtDur(s) {
+  s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60, p = n => String(n).padStart(2, '0');
+  return h ? h + 'H ' + p(m) + 'M' : m + 'M ' + p(x) + 'S';        // units, so it never reads as a clock time
+}
+function fmtShort(s) { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + 'H' + String(m).padStart(2, '0') : m + 'M'; }
+const CUP = ['.XXXXXXXX...', '.XccccccXXX.', '.XccccccX.X.', '.XccccccX.X.', '.XccccccXXX.', '.XccccccX...', '..XXXXXX....', 'XXXXXXXXXX..'];
+function cup(x, y, sc, on, t) {
+  sprite(CUP, x, y, { X: on ? C.white : '#5a5aa0', c: on ? C.brown : INK }, sc);
+  if (on) for (let k = 0; k < 2; k++) for (let j = 0; j < 3; j++) rect(x + (3 + k * 3 + (Math.floor(t / 3 + j + k) % 2)) * sc, y - (2 + j * 2) * sc, sc, sc, j < 2 ? C.white : '#8888c8');
+}
+// Slots an agent can occupy, in order: the 9 desks, the walkers, then everyone else in the office.
+// The PSD's own people are not drawn; each one only marks where a new pixel person sits or stands.
+const ORDER = ['Group 5', 'copywriter', 'Group 7', 'strat', '1/', 'art dir', 'onboarding', 'brief', 'stock lib'];
+const load = u => { const im = new Image(); if (u) im.src = u; return im; };
+LAYERS.forEach((L, i) => { L.idx = i; L.depth = Math.max.apply(null, L.bot); });
+const SEATS = LAYERS.filter(L => L.p === 'desk'), PEOPLE = LAYERS.filter(L => L.p && L.p !== 'desk');
+SEATS.sort((p, q) => ORDER.findIndex(o => p.n.indexOf(o) >= 0) - ORDER.findIndex(o => q.n.indexOf(o) >= 0));
+SEATS.forEach((s, i) => { s.type = 'desk'; s.look = 14 + i; });
+PEOPLE.forEach((s, i) => { s.type = 'person'; s.look = 23 + i; s.flip = hsh(i * 2.9) < 0.5; });
+
+// ---------- pixel people drawn from scratch: front + back views, 4-frame walk cycle ----------
+function shadeCol(hex, f) { const n = parseInt(hex.slice(1), 16); const c = k => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f))); return 'rgb(' + c(16) + ',' + c(8) + ',' + c(0) + ')'; }
+function makePerson(P, back, fr) {                           // returns a 48x164 canvas; art pixels are 2x2
+  const GW = fr === 5 ? 30 : 24, GH = 82, grid = new Array(GW * GH).fill(null);
+  const box = (x0, y0, x1, y1, col) => { for (let y = Math.max(0, y0); y < Math.min(GH, y1); y++) for (let x = Math.max(0, x0); x < Math.min(GW, x1); x++) grid[y * GW + x] = col; };
+  const dk = c => shadeCol(c, 0.78), dd = c => shadeCol(c, 0.5);
+  // frames: 0 left leg forward, 1 passing (right lifted), 2 right leg forward, 3 passing (left lifted), 4 standing
+  const F = [[{ dx: -3, up: 0 }, { dx: 2, up: 1 }, 0], [{ dx: 0, up: 0 }, { dx: 0, up: 4 }, 1], [{ dx: 2, up: 1 }, { dx: -3, up: 0 }, 0], [{ dx: 0, up: 4 }, { dx: 0, up: 0 }, 1], [{ dx: 0, up: 0 }, { dx: 0, up: 0 }, 0], [{ dx: 0, up: 0 }, { dx: 0, up: 0 }, 0]][fr];
+  const sit = fr === 5, bob = F[2], hip = 48 - bob, ground = sit ? 68 : 78;      // 5 = sitting: thighs come forward and down to the left, then the shins drop
+  const leg = (L, lx, shade) => {
+    const foot = ground - L.up - (back && L.dx < 0 ? 1 : 0), len = foot - hip;
+    if (sit) {                                               // thigh runs out to the right, shin drops from the knee
+      for (let r = hip - 1; r < hip + 9; r++) { const x = lx + Math.round((r - hip + 1) * 0.8); box(x, r, x + 7, r + 1, shade ? P.pants : shadeCol(P.pants, 1.22)); }
+      const kx = lx + 7;
+      for (let r = hip + 9; r < foot; r++) { box(kx, r, kx + 7, r + 1, shade ? dk(P.pants) : P.pants); grid[r * GW + kx] = dd(P.pants); }
+      box(kx, hip + 8, kx + 7, hip + 9, dd(P.pants));
+      box(kx, foot, kx + 9, foot + 3, P.shoe); box(kx + 6, foot, kx + 9, foot + 1, null); box(kx + 1, foot + 1, kx + 8, foot + 2, shadeCol(P.shoe, 1.35));
+      return;
+    }
+    for (let r = hip; r < foot; r++) { const x = lx + Math.round(L.dx * (r - hip) / len); box(x, r, x + 7, r + 1, shade ? dk(P.pants) : P.pants); grid[r * GW + x + 6] = dd(P.pants); }
+    const fx = lx + L.dx;
+    if (back) box(fx, foot, fx + 7, foot + 2, P.shoe); else { box(fx - 2, foot, fx + 7, foot + 3, P.shoe); box(fx - 2, foot, fx + 1, foot + 1, null); box(fx - 1, foot + 1, fx + 6, foot + 2, shadeCol(P.shoe, 1.35)); }
+  };
+  const order = sit ? [1, 0] : F[0].dx > F[1].dx ? [0, 1] : [1, 0];           // back-swinging leg first
+  order.forEach(k => leg(F[k], k ? 12 : 5, k === 1));
+  const T = 24 - bob;                                          // torso + arms
+  const armL = -Math.sign(F[0].dx), armR = -Math.sign(F[1].dx);
+  box(2, T + 2 + armL, 5, T + 23 + armL, P.top); box(2, T + 23 + armL, 5, T + 26 + armL, P.skin);
+  box(19, T + 2 + armR, 22, T + 23 + armR, dk(P.top)); box(19, T + 23 + armR, 22, T + 26 + armR, dk(P.skin));
+  box(4, T, 20, T + 26, P.top); box(15, T + 1, 20, T + 26, dk(P.top)); box(4, T, 5, T + 1, null); box(19, T, 20, T + 1, null);
+  for (let r = T + 4; r < T + 24; r++) { grid[r * GW + 5] = dd(P.top); grid[r * GW + 18] = dd(P.top); }
+  box(4, T + 24, 20, T + 26, P.long ? P.top : P.pants);
+  if (!back) { box(10, T, 14, T + 1, P.skin); box(11, T + 1, 13, T + 3, P.skin); if (P.tie) box(11, T + 3, 13, T + 14, P.tie); }
+  const N = 3 - bob;                                           // head
+  box(9, N + 18, 15, N + 21, dk(P.skin));
+  box(4, N, 20, N + 19, P.skin); box(4, N, 6, N + 1, null); box(18, N, 20, N + 1, null); box(4, N + 18, 6, N + 19, null); box(18, N + 18, 20, N + 19, null);
+  if (back) {
+    box(3, N - 2, 21, N + 16, P.hair); box(15, N - 1, 21, N + 16, dk(P.hair)); box(3, N - 2, 5, N - 1, null); box(19, N - 2, 21, N - 1, null);
+    box(3, N + 9, 5, N + 13, P.skin);                          // ear
+    if (P.long) { box(3, N + 16, 21, N + 30, P.hair); box(15, N + 16, 21, N + 30, dk(P.hair)); }
+    else box(5, N + 16, 19, N + 17, dk(P.hair));
+  } else {
+    box(18, N + 4, 20, N + 18, dk(P.skin));
+    box(3, N - 2, 21, N + 5, P.hair); box(3, N - 2, 5, N - 1, null); box(19, N - 2, 21, N - 1, null); box(16, N + 5, 21, N + 11, dk(P.hair)); box(3, N + 5, 5, N + 7, P.hair);
+    if (P.long) { box(17, N + 5, 22, N + 28, dk(P.hair)); box(2, N + 5, 4, N + 26, P.hair); }
+    box(6, N + 9, 8, N + 12, '#1a1020'); box(12, N + 9, 14, N + 12, '#1a1020'); grid[(N + 9) * GW + 6] = '#ffffff'; grid[(N + 9) * GW + 12] = '#ffffff';
+    box(8, N + 15, 12, N + 16, shadeCol(P.skin, 0.62));
+  }
+  // round off the head: stepped corners on the hair and the chin
+  [[3, N - 2, 3], [3, N - 1, 2], [3, N, 1], [4, N + 18, 3], [4, N + 17, 2], [4, N + 16, 1]].forEach(([x, y, n]) => { if (back && P.long && y > N) return; const x0 = y > N ? 4 : 3, x1 = y > N ? 20 : 21; box(x0, y, x0 + n, y + 1, null); box(x1 - n, y, x1, y + 1, null); });
+  const cv2 = document.createElement('canvas'); cv2.width = GW * 2; cv2.height = 164; const c2 = cv2.getContext('2d');
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    let col = grid[y * GW + x];
+    if (!col && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(d => { const xx = x + d[0], yy = y + d[1]; return xx >= 0 && xx < GW && yy >= 0 && yy < GH && grid[yy * GW + xx]; })) col = '#000008';
+    if (col) { c2.fillStyle = col; c2.fillRect(x * 2, y * 2, 2, 2); }
+  }
+  return cv2;
+}
+const LOOKS = [
+  { hair: '#4a2412', skin: '#f6c8a0', top: '#ffffff', pants: '#1c4aa8', shoe: '#b85c10', tie: '#c82828' },
+  { hair: '#141018', skin: '#8a5a3a', top: '#f0f0f8', pants: '#16163e', shoe: '#7a3c08' },
+  { hair: '#e8c040', skin: '#fad4b4', top: '#e84090', pants: '#2848b8', shoe: '#f0f0f0', long: 1 },
+  { hair: '#c85a18', skin: '#fad4b4', top: '#b8f0c0', pants: '#2a3a8a', shoe: '#3a7a2a' },
+  { hair: '#2a2a30', skin: '#e8b088', top: '#303a4a', pants: '#6a7488', shoe: '#101018', tie: '#e8209a' },
+  { hair: '#6a3a1a', skin: '#fad4b4', top: '#f8f8f8', pants: '#184a9a', shoe: '#b85c10', long: 1 },
+  { hair: '#1010c8', skin: '#f8c0f0', top: '#4462ff', pants: '#161cff', shoe: '#c070ff' },
+  { hair: '#5a54f0', skin: '#f0c8ff', top: '#868eff', pants: '#a8b4ff', shoe: '#0808e0' },
+  { hair: '#b0b0b8', skin: '#f0c4a4', top: '#a8c0e8', pants: '#8a9cc8', shoe: '#3a3a5a', tie: '#3a3a8a' },
+  { hair: '#181014', skin: '#c88a5a', top: '#f8d838', pants: '#3a3a4a', shoe: '#f4f4f4', long: 1 },
+  { hair: '#3a1c0c', skin: '#f6c8a0', top: '#e0402c', pants: '#284078', shoe: '#2a1c14' },
+  { hair: '#f0e8d8', skin: '#fad4b4', top: '#7848c8', pants: '#3a3060', shoe: '#e8e8f0', long: 1 },
+  { hair: '#141018', skin: '#f0c090', top: '#28a8a0', pants: '#1c2c5c', shoe: '#b85c10' },
+  { hair: '#8a4a1a', skin: '#a8704a', top: '#f8f8f8', pants: '#5a3a2a', shoe: '#18181c', tie: '#2848b8' },
+];
+(function () {                                                 // plus 40 mixed looks, so a full office has no twins
+  const HAIR = ['#4a2412', '#141018', '#e8c040', '#c85a18', '#6a3a1a', '#b0b0b8', '#8a4a1a', '#f0e8d8', '#2a2a30'], SKIN = ['#f6c8a0', '#fad4b4', '#8a5a3a', '#e8b088', '#c88a5a', '#a8704a'];
+  const TOP = ['#ffffff', '#58c8f0', '#f08a28', '#3a9a4a', '#e84090', '#f8d838', '#b02838', '#283a8a', '#c8b0f0', '#28a8a0', '#f0f0f8', '#8a5ac8', '#505868'], PANT = ['#1c4aa8', '#16163e', '#3a3a4a', '#5a3a2a', '#6a7488', '#284078', '#8a7a5a'];
+  const SHOE = ['#b85c10', '#18181c', '#f0f0f0', '#7a3c08'], TIE = ['#c82828', '#2848b8', '#e8209a'];
+  for (let k = 0; k < 40; k++) { const P = { hair: HAIR[(k * 4 + 1) % 9], skin: SKIN[(k * 5 + (k / 6 | 0)) % 6], top: TOP[(k * 3 + 1) % 13], pants: PANT[(k * 2 + (k / 7 | 0)) % 7], shoe: SHOE[k % 4] };
+    if (k % 3 === 1) P.long = 1; if (k % 4 === 2) P.tie = TIE[k % 3]; LOOKS.push(P); }
+})();
+const SPR = LOOKS.map(P => ({ sit: makePerson(P, false, 5), front: [0, 1, 2, 3, 4].map(f => makePerson(P, false, f)), back: [0, 1, 2, 3, 4].map(f => makePerson(P, true, f)) }));
+
+// ---------- where people can walk, and what stands in front of them ----------
+const GWID = 480, GHEI = 270, blocked = new Uint8Array(GWID * GHEI);
+LAYERS.forEach(L => {
+  L.img = load(L.u);
+  const nm = L.n.split('/').pop(), wall = /wall|blank|window/i.test(L.n), thin = /partition|glass|tree|flower|plant/i.test(L.n) || L.h > L.w * 1.7;
+  L.bot.forEach((bt, c) => {
+    const u = Math.abs((c * 4 + 2) - L.w / 2), depth = wall ? bt - L.y : thin ? 12 : Math.max(10, Math.min(bt - L.y, L.w / 2 - u));
+    for (let y = Math.floor((bt - depth) / 4); y <= Math.floor(bt / 4); y++) { const x = Math.floor((L.x + c * 4) / 4); if (x >= 0 && x < GWID && y >= 0 && y < GHEI) blocked[y * GWID + x] = 1; }
+  });
+});
+function freeAt(px, py) {                                     // is there room for a pair of feet here?
+  for (let dy = -1; dy <= 0; dy++) for (let dx = -3; dx <= 3; dx++) { const x = Math.floor(px / 4) + dx, y = Math.floor(py / 4) + dy; if (x < 1 || x >= GWID - 1 || y < 20 || y >= GHEI - 1 || blocked[y * GWID + x]) return false; }
+  return true;
+}
+const SPOTS = [];                                              // open floor in regions big enough to stroll in
+(function () {
+  const seen = new Int32Array(GWID * GHEI).fill(-1);
+  for (let y0 = 20; y0 < GHEI; y0 += 2) for (let x0 = 2; x0 < GWID; x0 += 2) {
+    if (seen[y0 * GWID + x0] >= 0 || !freeAt(x0 * 4, y0 * 4)) continue;
+    const comp = [], q = [[x0, y0]]; seen[y0 * GWID + x0] = 1;
+    while (q.length) { const [x, y] = q.pop(); comp.push([x * 4, y * 4]);
+      for (const [dx, dy] of [[2, 1], [-2, 1], [2, -1], [-2, -1]]) { const xx = x + dx, yy = y + dy; if (xx > 1 && xx < GWID && yy > 20 && yy < GHEI && seen[yy * GWID + xx] < 0 && freeAt(xx * 4, yy * 4)) { seen[yy * GWID + xx] = 1; q.push([xx, yy]); } } }
+    if (comp.length > 120) for (const c of comp) SPOTS.push(c);
+  }
+})();
+const DIRS = [[-2, 1], [2, 1], [-2, -1], [2, -1]];            // SW, SE, NW, NE along the floor tiles
+const WALKERS = LOOKS.slice(0, 14).map((P, k) => { const sp = SPOTS[Math.floor(hsh(k * 9.1 + 2) * SPOTS.length)] || [960, 600];
+  return { type: 'walk', look: k, fx: sp[0], fy: sp[1], dir: k % 4, pause: 10 + k * 7, steps: 0, hx: sp[0], hy: sp[1] - 160 }; });
+const AMBIENT = 0;                                             // walkers who stroll about without being anyone's agent
+function stepWalker(w, t, k, busy) {
+  if (w.pause > 0) { w.pause--; w.moving = false; }
+  else {
+    let d = DIRS[w.dir]; const r = hsh(t * 0.37 + k * 5.3);
+    if (r < 0.012) { w.pause = 20 + Math.floor(hsh(t + k) * (busy ? 30 : 70)); }
+    else if (r < 0.03 || !freeAt(w.fx + d[0] * 2, w.fy + d[1] * 2)) {
+      const opts = [0, 1, 2, 3].filter(i => i !== w.dir && freeAt(w.fx + DIRS[i][0] * 4, w.fy + DIRS[i][1] * 4));
+      if (opts.length) w.dir = opts[Math.floor(hsh(t * 1.3 + k) * opts.length)]; else w.pause = 10;
+      d = DIRS[w.dir];
+    }
+    if (!w.pause && freeAt(w.fx + d[0], w.fy + d[1])) { w.fx += d[0]; w.fy += d[1]; w.steps++; w.moving = true; } else w.moving = false;
+  }
+  w.hx = w.fx; w.hy = w.fy - 160;
+}
+function drawWalker(w) {
+  const set = SPR[w.look][w.dir >= 2 ? 'back' : 'front'], img = set[w.moving ? Math.floor(w.steps / 3) % 4 : 4];
+  const x = ox + w.fx - 24, y = w.fy - 158, flip = w.dir === 1 || w.dir === 3;
+  g.save(); g.beginPath(); g.rect(x - 2, y - 2, 52, 168); g.clip();
+  if (flip) { g.translate(x + 48, y); g.scale(-1, 1); g.drawImage(img, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); } else g.drawImage(img, x, y);
+  for (const L of LAYERS) {                                    // repaint whatever stands in front of this walker
+    if (L.x > w.fx + 26 || L.x + L.w < w.fx - 26 || L.y > w.fy + 6 || L.y + L.h < w.fy - 160) continue;
+    if (L.p) continue;
+    const c = Math.max(0, Math.min(L.bot.length - 1, Math.floor((w.fx - L.x) / 4)));
+    if (L.bot[c] > w.fy + 1 && L.img.complete && L.img.naturalWidth) g.drawImage(L.img, ox + L.x, L.y);
+  }
+  g.restore();
+}
+function repaintAbove(L, x0, y0, x1, y1) {                    // things the artwork stacks on top of this person
+  for (let j = L.idx + 1; j < LAYERS.length; j++) { const M = LAYERS[j];
+    if (M.p || M.x > x1 || M.x + M.w < x0 || M.y > y1 || M.y + M.h < y0) continue;
+    if (M.img.complete && M.img.naturalWidth) g.drawImage(M.img, ox + M.x, M.y); }
+}
+function drawPerson(L, a, t, i) {                              // someone standing about or sitting on a sofa
+  const busy = a && a.state === 'working';
+  const hop = busy ? Math.floor(t / 4 + i) % 2 : (hsh(i * 7 + Math.floor((t + i * 13) / 30)) < 0.3 && (t + i * 13) % 30 < 5) ? 1 : 0;
+  const S = SPR[L.look], img = L.p === 'sit' ? S.sit : L.p === 'back' ? S.back[4] : S.front[4];
+  const x = ox + L.hx - 24, y = L.hy - 2 - hop * 2 + (L.p === 'sit' ? Math.max(0, L.h - 142) : 0), flip = L.flip;
+  g.save(); g.beginPath(); g.rect(x - 14, L.hy - 6, 76, L.p === 'stand' && L.h < 156 ? L.h + 6 : 172); g.clip();   // a few stand behind a desk and show only from the waist up
+  if (flip) { g.translate(x + 48, y); g.scale(-1, 1); g.drawImage(img, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); } else g.drawImage(img, x, y);
+  repaintAbove(L, L.hx - 26, L.hy - 6, L.hx + 26, L.hy + 166);
+  g.restore();
+}
+function drawDesk(L, a, t, i) {                                // the chair is always there; someone sits in it when an agent has this desk
+  const sx = ox + L.x, sy = L.y + (L.dy || 0), P = LOOKS[L.look], busy = a && a.state === 'working';
+  g.save(); g.beginPath(); g.rect(sx - 4, L.y - 12, L.w + 8, L.h + 14); g.clip();
+  if (L.img.complete && L.img.naturalWidth) g.drawImage(L.img, sx, L.y);
+  if (a) {
+    const ty = busy ? Math.floor(t / 3 + i) % 2 : 0;                  // a small bob while working
+    rect(sx + 40, sy + 34 + ty, 22, 60 - ty, C.black); rect(sx + 40, sy + 36 + ty, 20, 56 - ty, P.top); rect(sx + 54, sy + 36 + ty, 6, 56 - ty, shadeCol(P.top, 0.78));
+    for (let q = 0; q < 15; q++) rect(sx + 46 + q * 2, sy + 84 + Math.round(q * 0.7), 2, 16, C.black);       // legs: thigh along the seat, shin down, shoe
+    for (let q = 0; q < 14; q++) rect(sx + 46 + q * 2, sy + 86 + Math.round(q * 0.7), 2, 12, P.pants);
+    rect(sx + 70, sy + 94, 16, 30, C.black); rect(sx + 72, sy + 96, 12, 26, P.pants); rect(sx + 80, sy + 96, 4, 26, shadeCol(P.pants, 0.78));
+    rect(sx + 70, sy + 118, 22, 10, C.black); rect(sx + 72, sy + 120, 18, 6, P.shoe);
+    const head = SPR[L.look].back[4], hh = P.long ? 62 : 46, bob = a.state === 'idle' ? 4 : 0;   // head: seen from behind, looking at the screen
+    g.save(); g.translate(sx + 44 + 24, sy - 8 + bob + ty); g.scale(-1, 1); g.drawImage(head, 0, 0, 48, hh, 0, 0, 48, hh); g.restore();
+  }
+  repaintAbove(L, L.x - 4, L.y - 12, L.x + L.w + 4, L.y + L.h + 2);
+  g.restore();
+}
+// ---------- the office pug: turns up now and then, trots about, leaves ----------
+function makePug(back, fr) {                                   // 44x36 canvas, 2x2 art pixels, facing left
+  const GW = 22, GH = 18, grid = new Array(GW * GH).fill(null), FAWN = '#dcb47c', SHADE = '#b88c58', MASK = '#3a2a22';
+  const box = (x0, y0, x1, y1, col) => { for (let y = Math.max(0, y0); y < Math.min(GH, y1); y++) for (let x = Math.max(0, x0); x < Math.min(GW, x1); x++) grid[y * GW + x] = col; };
+  const up = fr % 2, wag = fr === 2 ? 1 : 0;
+  box(11, 12, 13, 16 - up, SHADE); box(15, 12, 17, 15 + up, SHADE);                      // far legs
+  box(7, 7, 19, 13, FAWN); box(7, 11, 19, 13, SHADE);                                    // body
+  box(8, 12, 10, 15 + up, FAWN); box(17, 12, 19, 16 - up, FAWN);                         // near legs
+  box(18 + wag, 4, 21 + wag, 7, FAWN); box(19 + wag, 5, 20 + wag, 6, null); box(18, 6, 19, 8, FAWN);   // curly tail
+  box(2, 3, 10, 11, FAWN); box(1, 2, 4, 5, MASK); box(8, 2, 11, 5, MASK);                // head + ears
+  if (!back) { box(2, 7, 8, 11, MASK); box(3, 5, 5, 7, '#ffffff'); box(7, 5, 9, 7, '#ffffff'); box(4, 6, 5, 7, '#101010'); box(7, 6, 8, 7, '#101010'); box(4, 10, 6, 11, '#f080a0'); }
+  else { box(2, 3, 10, 5, SHADE); }
+  const cv2 = document.createElement('canvas'); cv2.width = GW * 2; cv2.height = GH * 2; const c2 = cv2.getContext('2d');
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    let col = grid[y * GW + x];
+    if (!col && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(d => { const xx = x + d[0], yy = y + d[1]; return xx >= 0 && xx < GW && yy >= 0 && yy < GH && grid[yy * GW + xx]; })) col = '#000008';
+    if (col) { c2.fillStyle = col; c2.fillRect(x * 2, y * 2, 2, 2); }
+  }
+  return cv2;
+}
+const PUG = { front: [0, 1, 2].map(f => makePug(false, f)), back: [0, 1, 2].map(f => makePug(true, f)), on: false, next: /[?&]pug/.test(location.search) ? 5 : 300 };
+function stepPug(t) {
+  const P = PUG;
+  if (!P.on) {
+    if (t < P.next) return false;
+    const sp = SPOTS[Math.floor(hsh(t * 0.71) * SPOTS.length)]; if (!sp) return false;        // pops up anywhere there is open floor
+    P.on = true; P.fx = sp[0]; P.fy = sp[1]; P.dir = Math.floor(hsh(t) * 4); P.pause = 0; P.steps = 0; P.until = t + 350 + Math.floor(hsh(t * 1.9) * 300);
+  }
+  const edge = P.fx < 60 || P.fx > AW - 60 || P.fy > AH - 50;
+  if ((t > P.until && edge) || t > P.until + 400) { P.on = false; P.next = t + 900 + Math.floor(hsh(t * 3.1) * 2400); return false; }   // back in a few minutes
+  if (P.pause > 0) { P.pause--; P.moving = false; return true; }
+  P.moving = false;
+  for (let k = 0; k < 2; k++) {                                  // twice as quick as the people
+    let d = DIRS[P.dir]; const r = hsh(t * 0.53 + k * 7.7);
+    if (r < 0.01 && t < P.until) { P.pause = 15 + Math.floor(hsh(t) * 40); break; }
+    if (r < 0.03 || !freeAt(P.fx + d[0] * 2, P.fy + d[1] * 2)) {
+      const opts = [0, 1, 2, 3].filter(i => i !== P.dir && freeAt(P.fx + DIRS[i][0] * 4, P.fy + DIRS[i][1] * 4));
+      if (!opts.length) { P.pause = 8; break; }
+      P.dir = opts[Math.floor(hsh(t * 1.7 + k) * opts.length)]; d = DIRS[P.dir];
+    }
+    if (freeAt(P.fx + d[0], P.fy + d[1])) { P.fx += d[0]; P.fy += d[1]; P.steps++; P.moving = true; }
+  }
+  return true;
+}
+function drawPug(t) {
+  const P = PUG, set = P.dir >= 2 ? P.back : P.front, img = set[P.moving ? Math.floor(P.steps / 4) % 2 : (Math.floor(t / 3) % 2 ? 2 : 0)];
+  const x = ox + P.fx - 22, y = P.fy - 32, flip = P.dir === 1 || P.dir === 3;
+  g.save(); g.beginPath(); g.rect(x - 2, y - 2, 48, 40); g.clip();
+  if (flip) { g.translate(x + 44, y); g.scale(-1, 1); g.drawImage(img, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); } else g.drawImage(img, x, y);
+  for (const L of LAYERS) {
+    if (L.p || L.x > P.fx + 24 || L.x + L.w < P.fx - 24 || L.y > P.fy + 6 || L.y + L.h < P.fy - 34) continue;
+    const c = Math.max(0, Math.min(L.bot.length - 1, Math.floor((P.fx - L.x) / 4)));
+    if (L.bot[c] > P.fy + 1 && L.img.complete && L.img.naturalWidth) g.drawImage(L.img, ox + L.x, L.y);
+  }
+  g.restore();
+}
+const SLOTS = SEATS.concat(WALKERS, PEOPLE);
+const seatOf = new Map();
+function assignSeats(agents) {
+  const live = new Set(agents.map(a => a.pid));
+  for (const pid of [...seatOf.keys()]) if (!live.has(pid)) seatOf.delete(pid);
+  for (const a of agents) if (!seatOf.has(a.pid)) {
+    const used = new Set(seatOf.values());
+    for (let s = 0; s < SLOTS.length; s++) if (!used.has(s)) { seatOf.set(a.pid, s); break; }
+  }
+}
+function drawOffice(agents, t) {
+  const bySlot = new Map(); agents.forEach(a => { if (seatOf.has(a.pid)) bySlot.set(seatOf.get(a.pid), a); });
+  const list = [];                                             // everyone, painted back to front
+  SLOTS.forEach((s, i) => {
+    const a = bySlot.get(i);
+    if (s.type === 'desk') list.push([s.depth, () => drawDesk(s, a, t, i)]);
+    else if (s.type === 'person') { if (a) list.push([s.depth, () => drawPerson(s, a, t, i)]); }   // nobody is decoration: every person is an agent
+    else { const k = i - SEATS.length; if (!a && k < WALKERS.length - AMBIENT) return;
+      stepWalker(s, t, k, a && a.state === 'working'); if (a && a.state === 'idle') s.pause = Math.max(s.pause, 5);
+      list.push([s.fy, () => drawWalker(s)]); }
+  });
+  if (stepPug(t)) list.push([PUG.fy, () => drawPug(t)]);
+  list.sort((p, q) => p[0] - q[0]).forEach(e => e[1]());
+  return bySlot;
+}
+function bold(str, x, y, col) { text(str, x, y, col, 2); text(str, x + 1, y, col, 2); }
+function marker(s, a, t, i) {                               // small tag over an agent whose bubble is not showing
+  const st = STATE_COL[a.state] ? a.state : 'idle', up = st === 'working' ? Math.round(Math.sin(t / 2.5 + i) * 3) : 0;
+  const x = ox + s.hx - 8, y = Math.max(2, s.hy - 26 - up);
+  rect(x + 2, y, 14, 18, C.black); rect(x, y + 2, 18, 14, C.black); rect(x + 2, y + 2, 14, 14, st === 'idle' ? '#8888c8' : KIND_COL[a.kind] || C.pink);
+  rect(x + 6, y + 6, 6, 6, st === 'waiting' && t % 10 < 5 ? C.white : STATE_COL[st]); rect(x + 6, y + 18, 6, 2, C.black); rect(x + 8, y + 20, 2, 2, C.black);
+}
+function drawLabel(s, a, t, i) {                             // yellow speech bubble in the artwork's own label style
+  const st = STATE_COL[a.state] ? a.state : 'idle', col = KIND_COL[a.kind] || C.pink;
+  const name = fit(a.project, 16);
+  let act = clean(a.action).replace(/^NEEDS YOU\? /, '');
+  if (st === 'working' && /^THINKING$/.test(act)) act = 'THINKING' + '.'.repeat(1 + Math.floor(t / 4) % 3);
+  if (st === 'waiting') act = '! ' + act; if (st === 'idle') act = 'DONE';
+  act = fit(act, 22);
+  const w = Math.max(name.length * 12 + 20, act.length * 12 + 12) + 16, h = 52;
+  const hop = st === 'waiting' ? (Math.floor(t / 3) % 2) * 4 : 0;
+  const x = Math.max(ox + 4, Math.min(ox + AW - w - 6, ox + s.hx - 8)), y = Math.max(4, s.hy - 18 - h) - hop, tx = Math.max(x + 4, Math.min(x + w - 24, ox + s.hx - 4));
+  const fill = st === 'waiting' ? (t % 10 < 5 ? '#fff800' : C.white) : st === 'idle' ? '#e4e4c4' : '#fff800';
+  rect(x + 2, y, w - 4, h, C.black); rect(x, y + 2, w, h - 4, C.black);                    // stepped black border
+  rect(x + 4, y + 2, w - 8, h - 4, '#5a9ae8'); rect(x + 2, y + 4, w - 4, h - 8, '#5a9ae8'); // blue inner edge
+  rect(x + 4, y + 2, w - 10, h - 6, fill); rect(x + 2, y + 4, w - 6, h - 10, fill);
+  for (let k = 0; k < 6; k++) { rect(tx - 2, y + h - 2 + k * 2, 18 - k * 2, 2, C.black); rect(tx, y + h - 4 + k * 2, 12 - k * 2, 2, fill); }   // tail
+  rect(x + 10, y + 10, 12, 12, C.black); rect(x + 12, y + 12, 8, 8, st === 'idle' ? '#8888c8' : col);
+  bold(name, x + 28, y + 9, C.black); text(act, x + 10, y + 29, st === 'waiting' ? '#c01818' : '#20205a', 2);
+  if (st === 'working' && t % 8 < 4) rect(x + 12 + act.length * 12, y + 29, 8, 14, '#20205a');
+  if (st === 'idle' && s.type !== 'walk') { const p = Math.floor(t / 6) % 3; bold('Z', ox + s.hx + 30 + p * 6, s.hy + 4 - p * 8, C.white); }
+}
+// With many agents, full bubbles take turns: anything waiting on you always shows, the rest rotate.
+function drawLabels(agents, t) {
+  const placed = agents.filter(a => seatOf.has(a.pid));
+  const MAXB = 8, rest = placed.filter(a => a.state !== 'waiting'), wait = placed.filter(a => a.state === 'waiting').slice(0, 4);
+  const room = Math.max(2, MAXB - wait.length), groups = Math.max(1, Math.ceil(rest.length / room)), phase = Math.floor(t / 60) % groups;
+  const full = new Set(wait.concat(rest.filter((a, k) => k % groups === phase)).map(a => a.pid));
+  placed.forEach((a, i) => { if (!full.has(a.pid)) marker(SLOTS[seatOf.get(a.pid)], a, t, i); });
+  placed.forEach((a, i) => { if (full.has(a.pid)) drawLabel(SLOTS[seatOf.get(a.pid)], a, t, i); });
+}
+
+// ---------- state ----------
+let status = null, rx0 = 0, ever = false, t = 0;
+window.setStatus = function (s) { if (s) { status = s; rx0 = Date.now(); } ever = true; };   // a missed poll keeps the last status; "live" below times it out after 10 s
+if (location.protocol.indexOf('http') === 0) {           // browser preview: poll the helper ourselves
+  const poll = () => fetch('status.json', { cache: 'no-store' }).then(r => r.json()).then(window.setStatus).catch(() => window.setStatus(null));
+  poll(); setInterval(poll, 2000);
+}
+const stars = [];
+
+function frame() {
+  t++;
+  const live = !!status && (Date.now() - rx0) < 10000, age = live ? (Date.now() - rx0) / 1000 : 0;
+  const caf = live && status.caffeinate ? status.caffeinate : { on: false }, on = !!caf.on;
+  const agents = live ? (status.agents || []) : [];
+  assignSeats(agents);
+  rect(0, 0, W, H, INK);
+  if (art.complete && art.naturalWidth) g.drawImage(art, ox, 0);
+  drawOffice(agents, t);
+  if (!on) rect(ox, 0, AW, AH, 'rgba(10,10,60,.62)');              // lights off when nothing is keeping the Mac awake
+  drawLabels(agents, t);
+  const msg = !live ? (ever ? 'NO SIGNAL - HELPER OFFLINE' : 'CONNECTING..') : '';   // no agents: the empty office says it
+  if (msg) { const w = msg.length * 18 + 28; rect(ox + AW / 2 - w / 2 - 4, 500, w + 8, 58, INK); rect(ox + AW / 2 - w / 2, 504, w, 50, !live && t % 12 < 6 ? C.yellow : C.white); text(msg, ox + AW / 2 - w / 2 + 14, 518, INK, 3); }
+
+  const d = new Date(), p2 = n => String(n).padStart(2, '0'), clock = p2(d.getHours()) + (t % 10 < 5 ? ':' : ' ') + p2(d.getMinutes());
+  const risk = live && !on && agents.some(a => a.state === 'working');   // work in progress and nothing keeps the Mac awake
+  const awake = !live ? 'NO SIGNAL' : on ? 'AWAKE FOR ' + fmtDur((caf.since_secs || 0) + age) : risk ? 'OUT OF COFFEE' : 'CAFFEINATE OFF', awCol = !live || risk ? C.red : on ? C.green : '#8888c8';
+  if (side) {
+    // ----- side panel (ultrawide) -----
+    rect(side - 6, 0, 6, H, LAV); rect(side - 2, 0, 2, H, '#5a5aa0');
+    const m = 30, pw = side - 6 - m * 2;
+    cup(m, 60, 6, on, t); text('TINY', m + 90, 40, C.white, 5); text('OFFICE', m + 90, 84, MAG, 5);
+    text(clock, side - 6 - m - clock.length * 30, 40, C.white, 5);
+    text(awake, m, 150, awCol, 3);
+    const n = agents.length, wk = agents.filter(a => a.state === 'working').length, wt = agents.filter(a => a.state === 'waiting').length;
+    const sum = n + ' AGENT' + (n === 1 ? '' : 'S') + ' \u00b7 ' + wk + ' WORKING' + (wt ? ' \u00b7 ' + wt + ' WAITING' : '');
+    text(live ? sum : '', m, 184, LAV, 2);
+    rect(m, 212, pw, 4, LAV);
+    const big = n <= Math.floor((H - 240) / 92), ch = big ? 92 : 44, max = Math.floor((H - 240) / ch), pages = Math.max(1, Math.ceil(n / max)), page = Math.floor(t / 80) % pages;
+    agents.slice(page * max, page * max + max).forEach((a, i) => {
+      const y = 232 + i * ch, st = STATE_COL[a.state] ? a.state : 'idle', col = KIND_COL[a.kind] || C.pink;
+      rect(m, y, pw, ch - (big ? 12 : 6), '#1e1e68'); rect(m, y, 10, ch - (big ? 12 : 6), st === 'idle' ? '#5a5aa0' : col);
+      const tag = (big ? st.toUpperCase() + ' ' : '') + fmtShort((a.elapsed_secs || 0) + age);
+      text(tag, m + pw - 12 - tag.length * 12, y + 12, STATE_COL[st], 2);
+      if (st !== 'idle' && (st !== 'working' || t % 10 < 5)) rect(m + pw - 34 - tag.length * 12, y + 12, 14, 14, STATE_COL[st]);
+      if (big) {
+        text(fit(a.kind + ' ' + a.project, Math.floor((pw - 60 - tag.length * 12) / 18)), m + 24, y + 9, st === 'idle' ? LAV : C.white, 3);
+        text(fit(a.action || '...', Math.floor((pw - 40) / 12)), m + 24, y + 46, st === 'idle' ? '#8888c8' : LAV, 2);
+      } else {
+        const nm = fit(a.project, 14); bold(nm, m + 22, y + 12, st === 'idle' ? '#8888c8' : C.white);
+        text(fit((a.action || '').replace(/^NEEDS YOU\? /, '! '), Math.floor((pw - 80 - tag.length * 12) / 12) - nm.length - 1), m + 22 + (nm.length + 1) * 12, y + 12, st === 'idle' ? '#5a5aa0' : LAV, 2);
+      }
+    });
+    if (pages > 1) { const pg = 'PAGE ' + (page + 1) + '/' + pages; text(pg, side - 6 - m - pg.length * 12, 184, LAV, 2); }
+  } else {
+    // ----- bottom bar (laptop / 16:9) -----
+    const y0 = H - barH, cy = y0 + Math.round((barH - 21) / 2);
+    rect(0, y0, W, barH, INK); rect(0, y0, W, 4, LAV); rect(0, y0 + 4, W, 2, '#5a5aa0');
+    cup(20, cy - 2, 3, on, t); text(awake, 70, cy, awCol, 3);
+    text(clock, W - 20 - clock.length * 18, cy, C.white, 3);
+    const sum = agents.length + ' AGENT' + (agents.length === 1 ? '' : 'S'); text(live ? sum : '', 70 + awake.length * 18 + 30, cy + 4, LAV, 2);
+    let x = 70 + awake.length * 18 + 60 + sum.length * 12; const end = W - 20 - clock.length * 18 - 30;
+    const per = Math.max(1, Math.floor((end - x) / 250)), bp = Math.floor(t / 60) % Math.max(1, Math.ceil(agents.length / per));
+    for (const a of agents.slice(bp * per, bp * per + per)) {
+      const st = STATE_COL[a.state] ? a.state : 'idle', s = fit(a.project, 14) + ' ' + fmtShort((a.elapsed_secs || 0) + age), w = s.length * 12 + 44;
+      if (x + w > end) break;
+      rect(x, cy - 4, w - 14, 30, '#1e1e68'); rect(x, cy - 4, 8, 30, st === 'idle' ? '#5a5aa0' : KIND_COL[a.kind] || C.pink);
+      if (st !== 'working' || t % 10 < 5) rect(x + 14, cy + 6, 10, 10, STATE_COL[st]);
+      text(s, x + 30, cy + 4, st === 'idle' ? '#8888c8' : C.white, 2); x += w;
+    }
+  }
+}
+art.onload = frame; setInterval(frame, 100);
+</script>
+</body>
+</html>
